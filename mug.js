@@ -34,7 +34,13 @@ function studio(o) {
 const STUDIO = {room: 0.004, boxes: [[2.6, 9.1, 3.1, 2.6, 2.6, 22], [-3, 6, 8, 6, 4, 0.25]]};   // lamp softbox; faint lamp-lit wall behind the viewer
 const ENV_DARK = studio(STUDIO);
 // 'Lights on' view: a real photo studio around the mug: big softboxes left/right/top, a lit wall behind the camera, a dim room
-const ENV_LIT = studio({room: 0.06, boxes: [[-7, 5, 5, 6, 7, 3.2], [7, 4, 4, 5, 6, 1.8], [0, 10, 1, 8, 4, 2.6], [0, 3, 10, 14, 6, 0.5], [2.6, 9.1, 3.1, 2.6, 2.6, 8], [0, 4, -9, 10, 6, 0.7]]});
+// 'Light' view = the original (pre-movie) viewer's studio: key softbox up-left, side and back strips, a dim room
+const ENV_LIT = studio({room: 0.05, boxes: [[-6, 9, 8, 2.5, 1.8, 35], [7, 3, 6, 1.5, 3, 9], [4, 6, -9, 2, 2, 10], [0, 14, 0, 4, 4, 4]]});
+// a 3D-artist backdrop: soft grey radial gradient
+const BG_LIT = (() => { const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(256, 230, 20, 256, 256, 380); gr.addColorStop(0, '#8a8c87'); gr.addColorStop(1, '#4a4b48'); g.fillStyle = gr; g.fillRect(0, 0, 512, 512);
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t; })();
+const BG_DARK = scene.background;
 scene.environment = ENV_DARK;
 const key = new THREE.DirectionalLight(0xffffff, 1.5); key.position.set(-4.5, 8.5, 9.5); scene.add(key);
 key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.03; key.shadow.radius = 12;   // wide penumbra: the photo was lit by big soft lights, a narrow groove is not shadowed black
@@ -215,6 +221,7 @@ key.intensity = LAMP.key; fill.intensity = LAMP.fill;
 glaze.envMapIntensity = GL.envMapIntensity * LAMP.env; bisque.envMapIntensity = LAMP.env;
 key.target = new THREE.Object3D(); key.target.position.copy(COM); scene.add(key.target);
 key.position.copy(COM).addScaledVector(new THREE.Vector3(0.18, 0.64, 0.22).normalize(), 20);
+const KEY_DARK = key.position.clone(), KEY_LIT = COM.clone().add(new THREE.Vector3(-4.5, 8.5, 9.5).normalize().multiplyScalar(20));
 
 const camera = new THREE.PerspectiveCamera(30, 1, 0.5, 1000);
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -295,8 +302,9 @@ function render() {
   renderer.setRenderTarget(null); renderer.render(raw ? rawScene : finScene, postCam);
 }
 function setMode(m) { MODE = m; const lit = m === 'lit';
-  scene.environment = lit ? ENV_LIT : ENV_DARK; scene.background.setHex(lit ? 0x1d1e1b : 0x000000);
-  key.intensity = lit ? 2.0 : LAMP.key; fill.intensity = lit ? 1.5 : LAMP.fill;
+  scene.environment = lit ? ENV_LIT : ENV_DARK; scene.background = lit ? BG_LIT : BG_DARK;
+  key.intensity = lit ? 1.5 : LAMP.key; fill.intensity = lit ? 2.0 : LAMP.fill; key.position.copy(lit ? KEY_LIT : KEY_DARK);
+  glaze.envMapIntensity = GL.envMapIntensity * (lit ? 1 : LAMP.env); bisque.envMapIntensity = lit ? 1 : LAMP.env; if (floorDisc) floorDisc.material.envMapIntensity = glaze.envMapIntensity;
   if (lit) scene.add(rimL); else scene.remove(rimL); renderer.shadowMap.needsUpdate = true; for (const b of document.querySelectorAll('#views button')) b.setAttribute('aria-pressed', String(b.dataset.v === m)); dirty = true; }
 for (const b of document.querySelectorAll('#views button')) b.addEventListener('click', () => setMode(b.dataset.v));
 addEventListener('keydown', e => { const m = {'1': 'scene', '2': 'lit', '3': 'depth', '4': 'normals', '5': 'wire'}[e.key]; if (m) setMode(m); });
