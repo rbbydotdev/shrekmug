@@ -32,7 +32,10 @@ function studio(o) {
 // eyes, as seen from the mug in the hand); the room around is near black. The env intensity is scaled every frame with the lamp's
 // falloff at the mug (setScene), so reflections dim with the direct light as the mug falls away.
 const STUDIO = {room: 0.004, boxes: [[2.6, 9.1, 3.1, 2.6, 2.6, 22], [-3, 6, 8, 6, 4, 0.25]]};   // lamp softbox; faint lamp-lit wall behind the viewer
-studio(STUDIO);
+const ENV_DARK = studio(STUDIO);
+// 'Lights on' view: a real photo studio around the mug: big softboxes left/right/top, a lit wall behind the camera, a dim room
+const ENV_LIT = studio({room: 0.06, boxes: [[-7, 5, 5, 6, 7, 3.2], [7, 4, 4, 5, 6, 1.8], [0, 10, 1, 8, 4, 2.6], [0, 3, 10, 14, 6, 0.5], [2.6, 9.1, 3.1, 2.6, 2.6, 8], [0, 4, -9, 10, 6, 0.7]]});
+scene.environment = ENV_DARK;
 const key = new THREE.DirectionalLight(0xffffff, 1.5); key.position.set(-4.5, 8.5, 9.5); scene.add(key);
 key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.03; key.shadow.radius = 12;   // wide penumbra: the photo was lit by big soft lights, a narrow groove is not shadowed black
 const fill = new THREE.HemisphereLight(0xf4f1e6, 0x1b1c19, 2.0); scene.add(fill);
@@ -281,7 +284,7 @@ function render() {
   camera.updateMatrixWorld(); _R.copy(camera.matrixWorld).multiply(cam0.matrixWorldInverse);   // proxy motion since the opening pose
   world.matrix.copy(_R).invert(); world.matrixWorldNeedsUpdate = true;
   if (!_R.equals(_last)) { renderer.shadowMap.needsUpdate = true; _last.copy(_R); }
-  const raw = MODE !== 'scene';
+  const raw = MODE !== 'scene' && MODE !== 'lit';
   scene.overrideMaterial = MODE === 'depth' ? depthMat : MODE === 'normals' ? normalMat : MODE === 'wire' ? wireMat : null;
   if (floorDisc) floorDisc.visible = !raw;
   if (MODE === 'depth' && window.__mug) {   // range: the mug's own near/far, from its centre's view depth
@@ -291,9 +294,12 @@ function render() {
   renderer.setRenderTarget(rtC); renderer.render(scene, cam0);
   renderer.setRenderTarget(null); renderer.render(raw ? rawScene : finScene, postCam);
 }
-function setMode(m) { MODE = m; for (const b of document.querySelectorAll('#views button')) b.setAttribute('aria-pressed', String(b.dataset.v === m)); dirty = true; }
+function setMode(m) { MODE = m; const lit = m === 'lit';
+  scene.environment = lit ? ENV_LIT : ENV_DARK; scene.background.setHex(lit ? 0x1d1e1b : 0x000000);
+  key.intensity = lit ? 2.0 : LAMP.key; fill.intensity = lit ? 1.5 : LAMP.fill;
+  if (lit) scene.add(rimL); else scene.remove(rimL); renderer.shadowMap.needsUpdate = true; for (const b of document.querySelectorAll('#views button')) b.setAttribute('aria-pressed', String(b.dataset.v === m)); dirty = true; }
 for (const b of document.querySelectorAll('#views button')) b.addEventListener('click', () => setMode(b.dataset.v));
-addEventListener('keydown', e => { const m = {'1': 'scene', '2': 'depth', '3': 'normals', '4': 'wire'}[e.key]; if (m) setMode(m); });
+addEventListener('keydown', e => { const m = {'1': 'scene', '2': 'lit', '3': 'depth', '4': 'normals', '5': 'wire'}[e.key]; if (m) setMode(m); });
 
 let ready = false;
 new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('mug.glb', g => {
