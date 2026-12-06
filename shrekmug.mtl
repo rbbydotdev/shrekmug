@@ -1,0 +1,25 @@
+# Shrek mug materials (display colours; the vertex colours carry the glaze pooling and baked occlusion)
+
+newmtl glaze
+Ka 0 0 0
+Kd 0.5490 0.5804 0.2510
+Ks 0.25 0.25 0.25
+Ns 120
+d 1
+illum 2
+
+newmtl glaze_ear
+Ka 0 0 0
+Kd 0.5490 0.5804 0.2510
+Ks 0.25 0.25 0.25
+Ns 120
+d 1
+illum 2
+
+newmtl bisque
+Ka 0 0 0
+Kd 0.5963 0.5420 0.4008
+Ks 0.25 0.25 0.25
+Ns 10
+d 1
+illum 2
