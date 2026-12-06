@@ -243,7 +243,7 @@ const finScene = new THREE.Scene(), postCam = new THREE.OrthographicCamera(-1, 1
 let rtC = null;
 function resize() {
   const w = innerWidth, h = innerHeight; renderer.setSize(w, h);
-  camera.aspect = w / h; camera.fov = fovFor(30); camera.updateProjectionMatrix();
+  camera.aspect = w / h; camera.fov = fovFor(30); camera.updateProjectionMatrix(); cam0.aspect = camera.aspect; cam0.fov = camera.fov; cam0.updateProjectionMatrix();
   const W = renderer.domElement.width, H = renderer.domElement.height, mx = renderer.capabilities.maxTextureSize;
   let SS = Math.max(1, Math.min(2, Math.floor(Math.sqrt(2.4e6 / (W * H)) * 4) / 4)); SS = Math.min(SS, mx / Math.max(W, H));   // the film's pixel budget
   const Wi = Math.round(W * SS), Hi = Math.round(H * SS), samples = SS >= 2 ? 0 : 4;
@@ -254,10 +254,46 @@ function resize() {
 }
 addEventListener('resize', resize);
 
+// The light stays put and the MUG turns: OrbitControls move a proxy camera; we draw from the fixed opening camera (cam0) with the
+// mug group moved by the inverse of the proxy's motion. Same picture geometry as orbiting, but the lamp, its shadow and the room
+// reflections stay fixed relative to the viewer, like turning a mug in your hand under a lamp.
+const cam0 = new THREE.PerspectiveCamera(30, 1, 0.5, 1000), world = new THREE.Group(); world.matrixAutoUpdate = false; scene.add(world);
+const _R = new THREE.Matrix4(), _last = new THREE.Matrix4();
+// views: scene | depth (turbo colour map, near = red) | normals | wireframe
+let MODE = 'scene';
+const TURBO = `vec3 turbo(float x) { x = clamp(x, 0.0, 1.0);
+  const vec4 kR = vec4(0.13572138, 4.61539260, -42.66032258, 132.13108234); const vec2 kR2 = vec2(-152.94239396, 59.28637943);
+  const vec4 kG = vec4(0.09140261, 2.19418839, 4.84296658, -14.18503333); const vec2 kG2 = vec2(4.27729857, 2.82956604);
+  const vec4 kB = vec4(0.10667330, 12.64194608, -60.58204836, 110.36276771); const vec2 kB2 = vec2(-89.90310912, 27.34824973);
+  vec4 v4 = vec4(1.0, x, x * x, x * x * x); vec2 v2 = v4.zw * v4.z;
+  return vec3(dot(v4, kR) + dot(v2, kR2), dot(v4, kG) + dot(v2, kG2), dot(v4, kB) + dot(v2, kB2)); }`;
+const depthMat = new THREE.ShaderMaterial({side: THREE.DoubleSide, uniforms: {n: {value: 0}, f: {value: 1}},
+  vertexShader: 'varying float vD; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = -mv.z; gl_Position = projectionMatrix * mv; }',
+  fragmentShader: 'uniform float n, f; varying float vD; ' + TURBO + ' void main() { float d = clamp((vD - n) / (f - n), 0.0, 1.0); gl_FragColor = vec4(turbo(0.04 + 0.92 * (1.0 - d)), 1.0); }'});
+const normalMat = new THREE.MeshNormalMaterial({side: THREE.DoubleSide});
+const wireMat = new THREE.MeshBasicMaterial({color: 0x9ccf6a, wireframe: true, transparent: true, opacity: 0.13, depthWrite: false});
+const rawFin = new THREE.Mesh(fin.geometry, new THREE.ShaderMaterial({uniforms: fin.material.uniforms, toneMapped: false,
+  vertexShader: fin.material.vertexShader, fragmentShader: `uniform sampler2D tM; uniform vec2 resO; varying vec2 vUv;
+void main() { vec3 c = vec3(0.0); for (int i = 0; i < 2; i++) for (int j = 0; j < 2; j++) c += texture2D(tM, vUv + (vec2(float(i), float(j)) - 0.5) * 0.5 / resO).rgb; gl_FragColor = vec4(c / 4.0, 1.0); }`,
+  depthTest: false, depthWrite: false})); const rawScene = new THREE.Scene(); rawScene.add(rawFin);
+const _c = new THREE.Vector3();
 function render() {
-  renderer.setRenderTarget(rtC); renderer.render(scene, camera);
-  renderer.setRenderTarget(null); renderer.render(finScene, postCam);
+  camera.updateMatrixWorld(); _R.copy(camera.matrixWorld).multiply(cam0.matrixWorldInverse);   // proxy motion since the opening pose
+  world.matrix.copy(_R).invert(); world.matrixWorldNeedsUpdate = true;
+  if (!_R.equals(_last)) { renderer.shadowMap.needsUpdate = true; _last.copy(_R); }
+  const raw = MODE !== 'scene';
+  scene.overrideMaterial = MODE === 'depth' ? depthMat : MODE === 'normals' ? normalMat : MODE === 'wire' ? wireMat : null;
+  if (floorDisc) floorDisc.visible = !raw;
+  if (MODE === 'depth' && window.__mug) {   // range: the mug's own near/far, from its centre's view depth
+    world.updateMatrixWorld(true); _c.copy(COM).applyMatrix4(world.matrixWorld).applyMatrix4(cam0.matrixWorldInverse);
+    const r = window.__mug.radius; depthMat.uniforms.n.value = -_c.z - 0.62 * r; depthMat.uniforms.f.value = -_c.z + 0.22 * r;
+  }
+  renderer.setRenderTarget(rtC); renderer.render(scene, cam0);
+  renderer.setRenderTarget(null); renderer.render(raw ? rawScene : finScene, postCam);
 }
+function setMode(m) { MODE = m; for (const b of document.querySelectorAll('#views button')) b.setAttribute('aria-pressed', String(b.dataset.v === m)); dirty = true; }
+for (const b of document.querySelectorAll('#views button')) b.addEventListener('click', () => setMode(b.dataset.v));
+addEventListener('keydown', e => { const m = {'1': 'scene', '2': 'depth', '3': 'normals', '4': 'wire'}[e.key]; if (m) setMode(m); });
 
 let ready = false;
 new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('mug.glb', g => {
@@ -266,13 +302,14 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('mug.glb', g => {
   const radius = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()).length() / 2;
   { const c = key.shadow.camera; c.left = c.bottom = -radius * 1.5; c.right = c.top = radius * 1.5; c.near = 0.5; c.far = 60; c.updateProjectionMatrix(); }
   if (FLOOR) { const host = meshes.find(m => !m.userData.chip); if (host) { floorDisc = makeFloor(host); floorDisc.material.envMapIntensity = glaze.envMapIntensity; } }
-  scene.add(root);
+  world.add(root);
   // the opening shot (SHOT_FACE): eye level, 2.6 mug radii from the face centre (45 % up the bounding box, over the centre of mass), 30 deg lens
   const bb = new THREE.Box3().setFromObject(root), aim = new THREE.Vector3(COM.x, THREE.MathUtils.lerp(bb.min.y, bb.max.y, 0.45), COM.z);
   camera.position.copy(aim).add(new THREE.Vector3(0, 0, 2.6 * radius)); camera.up.set(0, 1, 0);
   controls.target.copy(aim); controls.minDistance = 0.6 * radius; controls.maxDistance = 8 * radius; controls.update();
+  cam0.position.copy(camera.position); cam0.quaternion.copy(camera.quaternion); cam0.updateMatrixWorld();
   resize(); renderer.shadowMap.needsUpdate = true; renderer.compile(scene, camera); ready = true; dirty = true;
-  window.__mug = {camera, controls, radius, aim: aim.toArray(), frames: 0};
+  window.__mug = {camera, controls, radius, aim: aim.toArray(), frames: 0, setMode};
 }, undefined, e => console.error('mug.glb:', e));
 resize();
 

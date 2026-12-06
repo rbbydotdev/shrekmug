@@ -24,12 +24,18 @@
 <style>
 html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none}
 canvas{display:block;width:100%;height:100%;touch-action:none;outline:none}
+#views{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 16px);transform:translateX(-50%);display:flex;gap:2px;padding:3px;border-radius:999px;background:rgba(255,255,255,.06);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+#views button{font:500 13px/1 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:rgba(255,255,255,.55);background:none;border:0;border-radius:999px;padding:0 14px;min-height:32px;cursor:pointer;transition:color .15s,background-color .15s}
+#views button:hover{color:rgba(255,255,255,.85)}
+#views button[aria-pressed=true]{color:#fff;background:rgba(255,255,255,.12)}
+#views button:focus-visible{outline:2px solid rgba(156,207,106,.9);outline-offset:1px}
 </style>
 <script type="importmap">
 {"imports": {"three": "https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/jsm/"}}
 </script>
 </head>
 <body>
+<div id="views" role="group" aria-label="View"><button data-v="scene" aria-pressed="true">Scene</button><button data-v="depth" aria-pressed="false">Depth</button><button data-v="normals" aria-pressed="false">Normals</button><button data-v="wire" aria-pressed="false">Wireframe</button></div>
 <script type="module" src="mug.js"></script>
 </body>
 </html>
